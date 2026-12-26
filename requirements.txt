@@ -6,3 +6,6 @@ numpy
 pandas
 streamlit
 langgraph
+imageio-ffmpeg
+pyyaml
+pytest

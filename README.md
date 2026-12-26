@@ -53,3 +53,10 @@ All fall alerts on this video were false alarms. The fall model is **not reliabl
 Per-worker fall detection, training with normal construction activity, camera zones and testing on more videos.
 
 Videos, datasets and model weights are not included in this repository.
+
+## Evaluation
+- PPE test set (150 images): mAP50 0.732; per-class scores are in `ppe_test_results.csv`.
+- Weak recall: no_goggle 0.27, no_helmet 0.41, no_vest 0.53, no_gloves 0.53.
+- Speed: 10.5 FPS on a Ryzen 7 5700U CPU (models only, excludes video reading and drawing).
+- Tests: `python -m pytest test_pipeline.py`
+- Model weights (`best_new_split.pt` and the LSTM checkpoint) are needed to run detection.

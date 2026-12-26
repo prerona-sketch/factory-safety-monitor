@@ -1,0 +1,2 @@
+device,torch_threads,frames,yolo_ms_per_frame,fall_ms_per_window,model_fps
+cpu,8,195,60.4,278.4,10.5
