@@ -1,0 +1,9 @@
+*
+!*.py
+!*.csv
+!README.md
+!requirements.txt
+!.gitignore
+!outputs/
+!outputs/integration/
+integrated_detection (1).py

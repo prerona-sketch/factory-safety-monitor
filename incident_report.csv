@@ -1,0 +1,9 @@
+incident_id,violation,start_time,end_time,detection_count,max_confidence
+1,no_gloves,0.0,5.26,209,0.899
+2,no_gloves,8.22,8.22,1,0.48
+3,no_gloves,21.94,23.94,36,0.771
+4,no_helmet,4.88,4.88,2,0.591
+5,no_helmet,8.26,8.3,2,0.839
+6,no_helmet,13.22,13.22,1,0.406
+7,no_helmet,15.06,19.48,53,0.802
+8,no_helmet,23.31,23.31,1,0.302
