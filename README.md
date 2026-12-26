@@ -60,3 +60,10 @@ Videos, datasets and model weights are not included in this repository.
 - Speed: 10.5 FPS on a Ryzen 7 5700U CPU (models only, excludes video reading and drawing).
 - Tests: `python -m pytest test_pipeline.py`
 - Model weights (`best_new_split.pt` and the LSTM checkpoint) are needed to run detection.
+
+## Retraining on normal construction activity
+Fine-tuned the fall LSTM with 6 normal construction clips (1 more for validation).
+- False fall windows on a construction video unused in training: 24/71 before, 0/71 after.
+- URFD test fall windows detected: 63/63 before and after.
+- Not tested: detecting real falls on construction sites.
+- The manual review table above refers to the old model.
