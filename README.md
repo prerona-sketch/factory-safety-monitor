@@ -61,9 +61,10 @@ Videos, datasets and model weights are not included in this repository.
 - Tests: `python -m pytest test_pipeline.py`
 - Model weights (`best_new_split.pt` and the LSTM checkpoint) are needed to run detection.
 
-## Retraining on normal construction activity
-Fine-tuned the fall LSTM with 6 normal construction clips (1 more for validation).
-- False fall windows on a construction video unused in training: 24/71 before, 0/71 after.
-- URFD test fall windows detected: 63/63 before and after.
-- Not tested: detecting real falls on construction sites.
-- The manual review table above refers to the old model.
+## Retraining experiment (rejected)
+Fine-tuned the fall LSTM with normal construction clips. The old model is still in use.
+- Construction video false fall windows: 24/71 before, 0/71 after.
+- GMDCSA-24 falls detected: 48/79 before, 5/79 after.
+- GMDCSA-24 false alarms: 41/81 before, 13/81 after.
+- Real construction-site falls were not tested.
+- Dataset: GMDCSA-24 by Ekram Alam (CC BY 4.0).
