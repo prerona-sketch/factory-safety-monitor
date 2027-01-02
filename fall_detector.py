@@ -1,138 +1,94 @@
+"""Legacy full-frame ResNet18 + LSTM fall detector (kept for benchmarking).
 
+Note: Full-frame fall prediction produced 5/5 false alarms on construction
+footage. Prefer ``pose_fall_detector.PoseFallDetector`` for new runs.
+"""
+from pathlib import Path
+from typing import Optional, Union
+
+import numpy as np
 import torch
 import torch.nn as nn
-import numpy as np
+from torchvision.models import ResNet18_Weights, resnet18
 
-from torchvision.models import resnet18, ResNet18_Weights
+from config import DEFAULT_FALL_CHECKPOINT, SEQUENCE_LENGTH, resolve_device
 
-
-# Configuration
-DEVICE = torch.device("cpu")
-SEQUENCE_LENGTH = 16
 IMAGE_SIZE = 224
-
-CHECKPOINT_PATH = (
-    "fall_model_backup/fall_checkpoints/best_checkpoint.pt"
-)
+CHECKPOINT_PATH = DEFAULT_FALL_CHECKPOINT
 
 
-# LSTM architecture
 class FallLSTM(nn.Module):
-
     def __init__(self):
         super().__init__()
-
         self.lstm = nn.LSTM(
             input_size=512,
             hidden_size=128,
             num_layers=1,
-            batch_first=True
+            batch_first=True,
         )
-
         self.dropout = nn.Dropout(0.3)
         self.fc = nn.Linear(128, 2)
 
     def forward(self, x):
-
         _, (hidden, _) = self.lstm(x)
-
         output = self.dropout(hidden[-1])
-
         return self.fc(output)
 
 
-# Fall detection system
 class FallDetector:
+    def __init__(
+        self,
+        checkpoint_path: Optional[Union[str, Path]] = None,
+        device: str = "auto",
+    ):
+        self.device = torch.device(resolve_device(device))
+        self.checkpoint_path = Path(checkpoint_path or CHECKPOINT_PATH)
 
-    def __init__(self):
-
-        print("Loading ResNet18...")
-
-        self.cnn = resnet18(
-            weights=ResNet18_Weights.DEFAULT
-        )
-
+        print(f"Loading ResNet18 on {self.device}...")
+        self.cnn = resnet18(weights=ResNet18_Weights.DEFAULT)
         self.cnn.fc = nn.Identity()
-        self.cnn.to(DEVICE)
+        self.cnn.to(self.device)
         self.cnn.eval()
 
-        print("Loading LSTM checkpoint...")
-
-        self.lstm = FallLSTM().to(DEVICE)
-
+        print(f"Loading LSTM checkpoint: {self.checkpoint_path}...")
+        self.lstm = FallLSTM().to(self.device)
         checkpoint = torch.load(
-            CHECKPOINT_PATH,
-            map_location=DEVICE,
-            weights_only=True
+            self.checkpoint_path,
+            map_location=self.device,
+            weights_only=True,
         )
-
-        self.lstm.load_state_dict(
-            checkpoint["model_state_dict"]
-        )
-
+        self.lstm.load_state_dict(checkpoint["model_state_dict"])
         self.lstm.eval()
 
-        # ImageNet normalization
         self.mean = torch.tensor(
-            [0.485, 0.456, 0.406]
+            [0.485, 0.456, 0.406], device=self.device
         ).view(1, 3, 1, 1)
-
         self.std = torch.tensor(
-            [0.229, 0.224, 0.225]
+            [0.229, 0.224, 0.225], device=self.device
         ).view(1, 3, 1, 1)
-
         print("Fall detector loaded successfully!")
 
     def predict(self, sequence):
-
         if len(sequence) != SEQUENCE_LENGTH:
-            raise ValueError(
-                "Expected exactly 16 frames."
-            )
+            raise ValueError(f"Expected exactly {SEQUENCE_LENGTH} frames.")
 
-        # Convert uint8 frames to float
-        frames = torch.from_numpy(
-            np.asarray(sequence)
-        ).float() / 255.0
+        frames = torch.from_numpy(np.asarray(sequence)).float() / 255.0
+        frames = frames.permute(0, 3, 1, 2).to(self.device)
+        frames = (frames - self.mean) / self.std
 
-        # Shape: [16, 224, 224, 3]
-        # Convert to: [16, 3, 224, 224]
-        frames = frames.permute(0, 3, 1, 2)
-
-        # ImageNet normalization
-        frames = (
-            frames - self.mean
-        ) / self.std
-
-        frames = frames.to(DEVICE)
-
-        # Extract CNN features
         with torch.inference_mode():
-
-            features = self.cnn(frames)
-
-            # Shape: [1, 16, 512]
-            features = features.unsqueeze(0)
-
-            # LSTM prediction
+            features = self.cnn(frames).unsqueeze(0)
             logits = self.lstm(features)
-
-            probabilities = torch.softmax(
-                logits,
-                dim=1
-            )[0]
+            probabilities = torch.softmax(logits, dim=1)[0]
 
         normal_probability = probabilities[0].item()
         fall_probability = probabilities[1].item()
-
         predicted_class = (
-            "Fall"
-            if fall_probability >= normal_probability
-            else "Normal"
+            "Fall" if fall_probability >= normal_probability else "Normal"
         )
 
         return {
             "prediction": predicted_class,
             "normal_probability": normal_probability,
-            "fall_probability": fall_probability
+            "fall_probability": fall_probability,
         }

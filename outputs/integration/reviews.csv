@@ -1,0 +1,15 @@
+incident_key,incident_id,status
+fall_candidate|2.29|3.63|unknown,1,rejected
+fall_candidate|7.30|7.63|unknown,2,rejected
+fall_candidate|9.30|9.30|unknown,3,rejected
+fall_candidate|10.97|13.64|unknown,4,rejected
+fall_candidate|16.64|18.64|unknown,5,rejected
+no_gloves|0.00|4.67|1,6,approved
+no_gloves|22.15|23.52|1,7,approved
+no_gloves|0.00|4.96|2,2,approved
+no_helmet|15.10|16.27|143,9,rejected
+no_helmet|17.06|18.85|1,10,rejected
+no_gloves|0.00|4.63|1,1,approved
+no_helmet|13.22|16.27|149,3,rejected
+no_helmet|17.06|18.98|1,4,rejected
+no_gloves|22.19|23.52|1,5,approved

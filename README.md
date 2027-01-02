@@ -1,70 +1,98 @@
 # Factory Safety Monitor
 
-A prototype that flags PPE violations and fall candidates in construction video, then has a person review them.
+A prototype that detects PPE violations and fall candidates in construction video, groups repeated detections into worker-specific incidents, and lets a human reviewer approve or reject each alert.
 
-## What it does
-- **PPE detection:** YOLO (`best_new_split.pt`) with ByteTrack tracking.
-- **Fall detection:** ResNet18 features and an LSTM on full-frame, 16-frame windows.
-- **Incidents:** repeated detections are grouped into single records.
-- **Review:** a LangGraph step records approve or reject for each incident.
-- **Dashboard:** Streamlit, with replayed video, incident table, review status and repeat hazards (3 or more of one type, not rejected).
+## What changed in the refactored pipeline
+- **Single-pass video processing (`integrated_detection.py`):** runs YOLO + ByteTrack once per frame, writes both `outputs/integration/fall_detection_log.csv` and `tracked_violation_log.csv`, and automatically converts the annotated output to browser-ready `integrated_h264.mp4`.
+- **Per-worker pose fall detection (`pose_fall_detector.py`):** default `--fall-mode pose` tracks individual workers' torso angle, vertical drop, bounding-box aspect ratio, and hold duration (the legacy full-frame ResNet18 + LSTM detector remains available via `--fall-mode lstm`).
+- **Improved PPE association & optional geometric check (`tracking_utils.py`):** falls back to a configurable bbox margin for edge/outstretched-hand detections (`no_gloves`) and optionally flags tracked persons missing overlapping `helmet`/`vest` boxes (`--geometric-ppe`).
+- **Spatial safety rules (`safety_rules.py`, `zones.example.json`):**
+  - **Unified worker IDs:** matches YOLO-Pose tracks to PPE `Person` tracks by IoU so falls and PPE violations share one `track_id`.
+  - **Polygon camera zones (`--zones`):** tags violations/falls with their real `zone` name and flags `zone_intrusion` inside `restricted: true` zones.
+  - **Forklift–person proximity (`--forklift-proximity`):** flags workers too close to detected forklifts (reusing the existing `forklift` class, `mAP50 = 0.841`).
+- **LangGraph triage & escalation workflow (`triage_graph.py`, `app.py`):** multi-step stateful graph (`assess_risk → check_repeat_hazard → human_review interrupt → escalate / log_confirmed / log_false_alarm`) backed by persistent `SqliteSaver` checkpoints (`triage_checkpoints.sqlite`), surviving restarts with zero LLM API key required. Escalations are saved to `outputs/integration/escalations.csv`.
+- **Durable review storage (`review.py`, `app.py`):** human decisions are written atomically to `outputs/integration/reviews.csv` keyed by incident signature so rebuilding incidents never wipes past reviews. Repeat-hazard warnings count **approved** incidents only (pending alerts are shown separately).
+- **Shared configuration & CLI flags (`config.py`):** removed hardcoded `/content/...` and `E:\...` paths across scripts; unified the LSTM checkpoint default to `best_checkpoint.pt`; added `--group-sep` to `split.py` to prevent cross-split frame leakage.
+- **Cleaner repo layout:** legacy one-off scripts live in `archive/`; duplicate root CSVs were removed.
+
+## Setup
+```bash
+pip install -r requirements.txt
+```
 
 ## Run
-The dashboard needs `outputs/integration/incidents.csv` and `integrated_h264.mp4`.
 
+### 1. Run detection (requires model weights + input video)
+```bash
+python integrated_detection.py --video construction_test.mp4 --yolo-model best_new_split.pt --fall-mode pose
 ```
-pip install streamlit pandas langgraph
-python -m streamlit run app.py
-```
+Optional flags:
+- `--geometric-ppe` — also infer missing `helmet`/`vest` when no overlapping positive box is detected on a tracked person
+- `--zones zones.example.json` — tag events with camera polygon zones and flag restricted-zone intrusions
+- `--forklift-proximity` — flag workers close to detected forklifts (tune with `--proximity-ratio`, default `1.5`)
+- `--fall-mode lstm --fall-checkpoint path/to/best_checkpoint.pt` — run the legacy full-frame LSTM fall model
+- `--device cpu|cuda` — defaults to `auto`
 
-To rebuild the incidents (**this erases earlier reviews**):
-
-```
+### 2. Group detections into incidents
+```bash
+python tracked_incidents.py
 python incidents.py
 python add_ppe.py
 ```
+Rebuilding `incidents.csv` **no longer erases earlier reviews** (decisions live in `outputs/integration/reviews.csv`).
 
-## Results
+### 3. Launch the review dashboard
+```bash
+python -m streamlit run app.py
+```
 
-**Model tests**
-- PPE model: precision 0.864, recall 0.682, mAP50 0.732, mAP50-95 0.525.
-- Fall model: accuracy and F1 of 1.00 on 11 held-out URFD videos. This is a very small test set.
+### 4. Run unit tests
+```bash
+python -m pytest test_pipeline.py
+```
 
-**Manual review on one construction video**
+## Recorded Results
 
-| Type | Approved | Rejected |
-|---|---|---|
-| fall_candidate | 0 | 5 |
-| no_gloves | 3 | 0 |
-| no_helmet | 0 | 2 |
+### Fall Detection Comparison (Verified)
 
-All fall alerts on this video were false alarms. The fall model is **not reliable** on construction footage.
+**Cross-dataset benchmark on unseen GMDCSA-24 (`79` Fall + `81` ADL clips)**
 
-## Limitations
-- Falls are predicted from the whole frame, not per worker.
-- Camera zones are not implemented.
-- The dashboard replays a processed video. There is no live camera feed.
-- PPE violations seen in fewer than 5 frames are dropped, which may hide real ones.
-- The review counts cover reported incidents only. Missed violations and falls were not measured.
-- Track IDs are temporary and do not identify workers.
-- The URFD dataset is understood to be non-commercial. Check its licence before commercial use.
+| Model | `construction_test.mp4` false falls | Falls caught | False alarms | Precision | Recall | F1 | Accuracy |
+|---|---|---|---|---|---|---|---|
+| Legacy full-frame LSTM (`fall_detector.py`) | **5/5** false alarms | `48/79` | `41/81` | `0.539` | `0.608` | `0.571` | `0.550` |
+| Retrained LSTM (`retrain.py`, rejected) | `0/71` windows | `5/79` | `13/81` | `0.278` | `0.063` | `0.103` | `0.456` |
+| **Pose fall detector (`pose_fall_detector.py`, `grace_frames=0` and `grace_frames=3`)** | **0** false alarms | **`53/79`** | **`7/81`** | **`0.883`** | **`0.671`** | **`0.763`** | **`0.794`** |
 
-## Future work
-Per-worker fall detection, training with normal construction activity, camera zones and testing on more videos.
+- Compared to the legacy LSTM, the pose detector cut GMDCSA-24 false alarms by **83%** (`41/81 → 7/81`), raised precision by **+34.4 points** (`0.539 → 0.883`), caught **+5 more real falls** (`48/79 → 53/79`), and dropped `construction_test.mp4` false fall alerts from **`5 → 0`**.
+- **GMDCSA-24 subject-split check (anti-overfitting):**
+  - `Subjects 1–2`: `35/41` falls caught (`85.4%`), `4/39` false alarms
+  - `Subjects 3–4`: `18/38` falls caught (`47.4%`), `3/42` false alarms
+  - Setting `grace_frames=3` produced the exact same counts as `grace_frames=0`, confirming frame flicker is not the cause of the missed falls.
+- **Normal construction clips stress test (`pose_normal_results.csv`):** **`0/9` clips, `0` false fall events** across **`100.5 s` (`1.68 min`)** (8 Pexels clips + `construction_test.mp4`). *Caveat: 1.68 min is too short to treat `0.0 false alarms / hour` as a production rate.*
+- **Important caveat:** real construction-site falls are **still untested** (GMDCSA-24 is indoor single-person footage).
 
-Videos, datasets and model weights are not included in this repository.
+**Manual review on `construction_test.mp4`**
+- **Old LSTM run:** `0/5` `fall_candidate` approved, `3/3` `no_gloves` approved, `0/2` `no_helmet` approved.
+- **New Pose run:** `0` `fall_candidate` alerts, `3/3` `no_gloves` approved, `0/2` `no_helmet` approved (dark/black hard hat misclassified as `no_helmet` from behind — peak confidences `0.664` and `0.815`).
 
-## Evaluation
-- PPE test set (150 images): mAP50 0.732; per-class scores are in `ppe_test_results.csv`.
-- Weak recall: no_goggle 0.27, no_helmet 0.41, no_vest 0.53, no_gloves 0.53.
-- Speed: 10.5 FPS on a Ryzen 7 5700U CPU (models only, excludes video reading and drawing).
-- Tests: `python -m pytest test_pipeline.py`
-- Model weights (`best_new_split.pt` and the LSTM checkpoint) are needed to run detection.
+### PPE Detection (`ppe_test_results.csv`, 150-image test set)
+- Overall: precision `0.864`, recall `0.682`, mAP50 `0.732`, mAP50-95 `0.525`.
+- Weak missing-PPE recall: `no_goggle` `0.273`, `no_helmet` `0.408`, `no_vest` `0.528`, `no_gloves` `0.533`.
+- Speed (`speed_results.csv`, legacy baseline): `10.5` model-only FPS on a Ryzen 7 5700U CPU (`60.4 ms/frame` YOLO, `278.4 ms/window` fall model).
+- *Note: `--geometric-ppe` has not yet been benchmarked on the validation split.*
 
-## Retraining experiment (rejected)
-Fine-tuned the fall LSTM with normal construction clips. The old model is still in use.
-- Construction video false fall windows: 24/71 before, 0/71 after.
-- GMDCSA-24 falls detected: 48/79 before, 5/79 after.
-- GMDCSA-24 false alarms: 41/81 before, 13/81 after.
-- Real construction-site falls were not tested.
-- Dataset: GMDCSA-24 by Ekram Alam (CC BY 4.0).
+## Data Sources
+- **PPE:** `construction-ppe` (1,000 images across 12 classes, split 700/150/150).
+- **Fall training / initial eval:** URFD (understood to be non-commercial — check license before commercial use).
+- **Fall cross-dataset eval:** GMDCSA-24 by Ekram Alam (CC BY 4.0).
+- **Normal construction clips:** Pexels stock footage (`train_01`–`train_06`, `val_01`, `test_01`).
+
+## Limitations & Next Steps
+- Test on real or staged wide-angle construction falls (none tested yet) and longer static-camera normal construction footage.
+- Fix dark/black helmet false `no_helmet` alerts by adding dark hard-hat examples from behind + stronger HSV/brightness augmentation.
+- Re-check PPE splits with `split.py --group-sep` to rule out frame leakage, and evaluate `--geometric-ppe` on the validation split.
+- Benchmark `--zones`, `--forklift-proximity`, and unified Pose+PPE track matching on real multi-worker/forklift footage.
+- No live camera feed yet (dashboard replays a processed video).
+- ByteTrack IDs are temporary and do not identify workers across long occlusions.
+- Videos, datasets, and model weights are not included in this repository.
+- Code is MIT-licensed (`LICENSE`).

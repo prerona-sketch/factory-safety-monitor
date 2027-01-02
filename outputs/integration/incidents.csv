@@ -1,11 +1,6 @@
 incident_id,type,start_time,end_time,track_id,zone,confidence,evidence,status
-1,fall_candidate,2.29,3.63,unknown,unknown,0.974143,integrated_output.mp4,rejected
-2,fall_candidate,7.3,7.63,unknown,unknown,0.964196,integrated_output.mp4,rejected
-3,fall_candidate,9.3,9.3,unknown,unknown,0.981253,integrated_output.mp4,rejected
-4,fall_candidate,10.97,13.64,unknown,unknown,0.99231,integrated_output.mp4,rejected
-5,fall_candidate,16.64,18.64,unknown,unknown,0.981419,integrated_output.mp4,rejected
-6,no_gloves,0.0,4.67,1,unknown,0.866,integrated_output.mp4,approved
-7,no_gloves,22.15,23.52,1,unknown,0.771,integrated_output.mp4,approved
-8,no_gloves,0.0,4.96,2,unknown,0.899,integrated_output.mp4,approved
-9,no_helmet,15.1,16.27,143,unknown,0.659,integrated_output.mp4,rejected
-10,no_helmet,17.06,18.85,1,unknown,0.802,integrated_output.mp4,rejected
+1,no_gloves,0.0,4.63,1,unknown,0.871,integrated_output.mp4,pending
+2,no_gloves,0.0,4.96,2,unknown,0.899,integrated_output.mp4,pending
+3,no_helmet,13.22,16.27,149,unknown,0.664,integrated_output.mp4,pending
+4,no_helmet,17.06,18.98,1,unknown,0.815,integrated_output.mp4,pending
+5,no_gloves,22.19,23.52,1,unknown,0.613,integrated_output.mp4,pending
