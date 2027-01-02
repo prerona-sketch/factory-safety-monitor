@@ -2,6 +2,15 @@
 
 A prototype that detects PPE violations and fall candidates in construction video, groups repeated detections into worker-specific incidents, and lets a human reviewer approve or reject each alert.
 
+## Demo
+
+![PPE detection and tracking demo](assets/demo_tracking.gif)
+
+| True detections (`t = 3.0 s`) | Known failure case (`t = 17.1 s`) |
+|---|---|
+| ![PPE compliance and no_gloves tracking](assets/screenshot_ppe_compliance.png) | ![Dark helmet misclassified as no_helmet](assets/screenshot_error_analysis.png) |
+| Both workers tracked with `vest` / `helmet` detections and real `no_gloves` violations (`0.69`, `0.49`). | Black hard hat from behind misclassified as `no_helmet` (`0.52`), alongside red `helmet` (`0.85`). |
+
 ## What changed in the refactored pipeline
 - **Single-pass video processing (`integrated_detection.py`):** runs YOLO + ByteTrack once per frame, writes both `outputs/integration/fall_detection_log.csv` and `tracked_violation_log.csv`, and automatically converts the annotated output to browser-ready `integrated_h264.mp4`.
 - **Per-worker pose fall detection (`pose_fall_detector.py`):** default `--fall-mode pose` tracks individual workers' torso angle, vertical drop, bounding-box aspect ratio, and hold duration (the legacy full-frame ResNet18 + LSTM detector remains available via `--fall-mode lstm`).
@@ -80,6 +89,11 @@ python -m pytest test_pipeline.py
 - Weak missing-PPE recall: `no_goggle` `0.273`, `no_helmet` `0.408`, `no_vest` `0.528`, `no_gloves` `0.533`.
 - Speed (`speed_results.csv`, legacy baseline): `10.5` model-only FPS on a Ryzen 7 5700U CPU (`60.4 ms/frame` YOLO, `278.4 ms/window` fall model).
 - *Note: `--geometric-ppe` has not yet been benchmarked on the validation split.*
+
+### Error Analysis & Key Findings
+- **Why fall recall is uneven across GMDCSA-24 subjects (`35/41` on 1–2 vs. `18/38` on 3–4):** **21 of the 26** missed fall clips still reached `max_score >= 0.90` (11 hit `>= 0.99`), and adding `grace_frames=3` produced identical counts. That means YOLO-Pose **saw the person horizontal** — misses come from the `drop_ratio = 0.25` / `window_seconds = 2.0` / `min_hold_seconds = 0.6` gate on slower, lower-starting, or differently angled falls (not flicker resets or pose failure).
+- **Why `no_helmet` false alarms occur alongside low recall (`0.408`):** bright-helmet bias in `construction-ppe` (700 training images) causes dark/black hard hats viewed from behind to be confused with bare heads (`0.664` and `0.815` peak confidence on rejected alerts — so raising a threshold alone won't fix it). Next steps: dark-helmet hard negatives, stronger HSV/brightness augmentation, `imgsz=960`, and benchmarking `--geometric-ppe`.
+- **Reproducibility & weights:** large videos and datasets are excluded from Git. Upload/download `best_new_split.pt` via the repository's [GitHub Releases](https://github.com/prerona-sketch/factory-safety-monitor/releases) page (note: `yolo11n-pose.pt` downloads automatically via Ultralytics on first run).
 
 ## Data Sources
 - **PPE:** `construction-ppe` (1,000 images across 12 classes, split 700/150/150).

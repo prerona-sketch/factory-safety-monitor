@@ -12,5 +12,8 @@
 !archive/
 !archive/*.py
 !archive/*.csv
+!assets/
+!assets/*.png
+!assets/*.gif
 integrated_detection (1).py
 outputs/integration/*.py
