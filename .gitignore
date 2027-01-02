@@ -1,10 +1,16 @@
 *
 !*.py
 !*.csv
+!*.yaml
+!*.json
 !README.md
+!LICENSE
 !requirements.txt
 !.gitignore
 !outputs/
 !outputs/integration/
+!archive/
+!archive/*.py
+!archive/*.csv
 integrated_detection (1).py
 outputs/integration/*.py

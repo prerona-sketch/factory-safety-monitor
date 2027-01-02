@@ -1,2 +1,0 @@
-window_number,start_frame,end_frame,timestamp,prediction,fall_probability,normal_probability,event_status
-1,1,16,1.0666666666666667,Fall,0.9999665021896362,3.354275395395234e-05,new_fall_candidate

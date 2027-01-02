@@ -6,6 +6,7 @@ numpy
 pandas
 streamlit
 langgraph
+langgraph-checkpoint-sqlite
 imageio-ffmpeg
 pyyaml
 pytest
