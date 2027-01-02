@@ -70,14 +70,15 @@ python -m pytest test_pipeline.py
 |---|---|---|---|---|---|---|---|
 | Legacy full-frame LSTM (`fall_detector.py`) | **5/5** false alarms | `48/79` | `41/81` | `0.539` | `0.608` | `0.571` | `0.550` |
 | Retrained LSTM (`retrain.py`, rejected) | `0/71` windows | `5/79` | `13/81` | `0.278` | `0.063` | `0.103` | `0.456` |
-| **Pose fall detector (`pose_fall_detector.py`, `grace_frames=0` and `grace_frames=3`)** | **0** false alarms | **`53/79`** | **`7/81`** | **`0.883`** | **`0.671`** | **`0.763`** | **`0.794`** |
+| Pose — previous `angle OR aspect` rule (`pose_gmdcsa_grace3.csv`) | **0** false alarms | `53/79` | `7/81` | `0.883` | `0.671` | `0.763` | `0.794` |
+| **Pose — current `main` rule (`pose_gmdcsa_results.csv`)** | **0** false alarms | **`47/79`** | **`6/81`** | **`0.887`** | **`0.595`** | **`0.712`** | **`0.762`** |
 
-- Compared to the legacy LSTM, the pose detector cut GMDCSA-24 false alarms by **83%** (`41/81 → 7/81`), raised precision by **+34.4 points** (`0.539 → 0.883`), caught **+5 more real falls** (`48/79 → 53/79`), and dropped `construction_test.mp4` false fall alerts from **`5 → 0`**.
-- **GMDCSA-24 per-subject breakdown** (thresholds `55°`, `1.1`, `0.25`, `0.6 s`, `2.0 s` were fixed prior to evaluation and never tuned on GMDCSA-24):
-  - `Subjects 1–2`: `35/41` falls caught (`85.4%`), `4/39` false alarms
-  - `Subjects 3–4`: `18/38` falls caught (`47.4%`), `3/42` false alarms
-  - Setting `grace_frames=3` produced the exact same counts as `grace_frames=0`, confirming frame flicker is not the cause of the missed falls.
-  - *Note:* the table above was recorded before updating `_is_horizontal` to trust `torso_angle_deg` over bounding-box aspect ratio when torso keypoints are visible. Re-run `test_pose_gmdcsa.py` to measure the updated rule.
+- Compared to the legacy LSTM, the current pose detector cut GMDCSA-24 false alarms by **85.4%** (`41/81 → 6/81`), raised precision by **+34.8 points** (`0.539 → 0.887`), raised F1 by **+14.1 points** (`0.571 → 0.712`), and dropped `construction_test.mp4` false fall alerts from **`5 → 0`**.
+- **Rule trade-off (ablation):** trusting `torso_angle_deg` over bounding-box aspect ratio when keypoints are visible removed 1 ADL false alarm (`7/81 → 6/81`, Subject 4 `ADL/05`) and prevents wide upright bboxes from falsely firing, but dropped 6 fall clips (`53/79 → 47/79`, mostly angled/partially bent transitions where torso keypoints read `<55°`). Both rules achieved **`0/9` false alarms** on normal construction clips.
+- **GMDCSA-24 per-subject breakdown — current rule** (thresholds `55°`, `1.1`, `0.25`, `0.6 s`, `2.0 s` were fixed prior to evaluation and never tuned on GMDCSA-24):
+  - `Subjects 1–2`: `32/41` falls caught (`78.0%`: Subject 1 `12/16`, Subject 2 `20/25`), `4/39` false alarms
+  - `Subjects 3–4`: `15/38` falls caught (`39.5%`: Subject 3 `9/21`, Subject 4 `6/17`), `2/42` false alarms
+  - *(Prior `angle OR aspect` rule: Subjects 1–2 `35/41`, `4/39`; Subjects 3–4 `18/38`, `3/42`; `grace_frames=3` matched `grace_frames=0` identically.)*
 - **Normal construction clips stress test (`pose_normal_results.csv`):** **`0/9` clips, `0` false fall events** across **`100.5 s` (`1.68 min`)** (8 Pexels clips + `construction_test.mp4`). *Caveat: 1.68 min is too short to treat `0.0 false alarms / hour` as a production rate.*
 - **Important caveat:** real construction-site falls are **still untested** (GMDCSA-24 is indoor single-person footage).
 
@@ -92,7 +93,7 @@ python -m pytest test_pipeline.py
 - *Note: `--geometric-ppe` has not yet been benchmarked on the validation split.*
 
 ### Error Analysis & Key Findings
-- **Why fall recall is uneven across GMDCSA-24 subjects (`35/41` on 1–2 vs. `18/38` on 3–4):** **21 of the 26** missed fall clips still reached `max_score >= 0.90` (11 hit `>= 0.99`), and adding `grace_frames=3` produced identical counts. That means YOLO-Pose **saw the person horizontal** — misses come from the `drop_ratio = 0.25` / `window_seconds = 2.0` / `min_hold_seconds = 0.6` gate on slower, lower-starting, or differently angled falls (not flicker resets or pose failure).
+- **Why fall recall is uneven across GMDCSA-24 subjects (current rule: `32/41` on 1–2 vs. `15/38` on 3–4; prior `OR` rule: `35/41` vs. `18/38`):** most missed falls still reached a high heuristic `fall_score` (on the prior `OR` run, **21 of 26** reached `>= 0.90`), and adding `grace_frames=3` produced identical counts. That means YOLO-Pose **saw the person horizontal** — misses come from the `drop_ratio = 0.25` / `window_seconds = 2.0` / `min_hold_seconds = 0.6` gate on slower, lower-starting, or differently angled falls (not flicker resets or pose failure).
 - **Why `no_helmet` false alarms occur alongside low recall (`0.408`):** bright-helmet bias in `construction-ppe` (700 training images) causes dark/black hard hats viewed from behind to be confused with bare heads (`0.664` and `0.815` peak confidence on rejected alerts — so raising a threshold alone won't fix it). Next steps: dark-helmet hard negatives, stronger HSV/brightness augmentation, `imgsz=960`, and benchmarking `--geometric-ppe`.
 - **Reproducibility & weights:** dependencies are pinned in `requirements.txt`. Large videos and datasets are excluded from Git. Download `best_new_split.pt` (`5.19 MB`) from the verified [v2.0 GitHub Release](https://github.com/prerona-sketch/factory-safety-monitor/releases/tag/v2.0) (note: `yolo11n-pose.pt` downloads automatically via Ultralytics on first run).
 
