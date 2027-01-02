@@ -13,7 +13,7 @@ A prototype that detects PPE violations and fall candidates in construction vide
 
 ## What changed in the refactored pipeline
 - **Single-pass video processing (`integrated_detection.py`):** runs YOLO + ByteTrack once per frame, writes both `outputs/integration/fall_detection_log.csv` and `tracked_violation_log.csv`, and automatically converts the annotated output to browser-ready `integrated_h264.mp4`.
-- **Per-worker pose fall detection (`pose_fall_detector.py`):** default `--fall-mode pose` tracks individual workers' torso angle, vertical drop, bounding-box aspect ratio, and hold duration (the legacy full-frame ResNet18 + LSTM detector remains available via `--fall-mode lstm`).
+- **Per-worker pose fall detection (`pose_fall_detector.py`):** default `--fall-mode pose` tracks individual workers' torso angle, vertical drop, and hold duration, outputting a heuristic `fall_score` (not a calibrated probability). Bounding-box aspect ratio is used only as a fallback when torso keypoints are occluded, so wide upright boxes (e.g., crouching while holding gear) do not trigger false alerts. The legacy full-frame ResNet18 + LSTM detector remains available via `--fall-mode lstm`.
 - **Improved PPE association & optional geometric check (`tracking_utils.py`):** falls back to a configurable bbox margin for edge/outstretched-hand detections (`no_gloves`) and optionally flags tracked persons missing overlapping `helmet`/`vest` boxes (`--geometric-ppe`).
 - **Spatial safety rules (`safety_rules.py`, `zones.example.json`):**
   - **Unified worker IDs:** matches YOLO-Pose tracks to PPE `Person` tracks by IoU so falls and PPE violations share one `track_id`.
@@ -73,10 +73,11 @@ python -m pytest test_pipeline.py
 | **Pose fall detector (`pose_fall_detector.py`, `grace_frames=0` and `grace_frames=3`)** | **0** false alarms | **`53/79`** | **`7/81`** | **`0.883`** | **`0.671`** | **`0.763`** | **`0.794`** |
 
 - Compared to the legacy LSTM, the pose detector cut GMDCSA-24 false alarms by **83%** (`41/81 → 7/81`), raised precision by **+34.4 points** (`0.539 → 0.883`), caught **+5 more real falls** (`48/79 → 53/79`), and dropped `construction_test.mp4` false fall alerts from **`5 → 0`**.
-- **GMDCSA-24 subject-split check (anti-overfitting):**
+- **GMDCSA-24 per-subject breakdown** (thresholds `55°`, `1.1`, `0.25`, `0.6 s`, `2.0 s` were fixed prior to evaluation and never tuned on GMDCSA-24):
   - `Subjects 1–2`: `35/41` falls caught (`85.4%`), `4/39` false alarms
   - `Subjects 3–4`: `18/38` falls caught (`47.4%`), `3/42` false alarms
   - Setting `grace_frames=3` produced the exact same counts as `grace_frames=0`, confirming frame flicker is not the cause of the missed falls.
+  - *Note:* the table above was recorded before updating `_is_horizontal` to trust `torso_angle_deg` over bounding-box aspect ratio when torso keypoints are visible. Re-run `test_pose_gmdcsa.py` to measure the updated rule.
 - **Normal construction clips stress test (`pose_normal_results.csv`):** **`0/9` clips, `0` false fall events** across **`100.5 s` (`1.68 min`)** (8 Pexels clips + `construction_test.mp4`). *Caveat: 1.68 min is too short to treat `0.0 false alarms / hour` as a production rate.*
 - **Important caveat:** real construction-site falls are **still untested** (GMDCSA-24 is indoor single-person footage).
 
@@ -93,7 +94,7 @@ python -m pytest test_pipeline.py
 ### Error Analysis & Key Findings
 - **Why fall recall is uneven across GMDCSA-24 subjects (`35/41` on 1–2 vs. `18/38` on 3–4):** **21 of the 26** missed fall clips still reached `max_score >= 0.90` (11 hit `>= 0.99`), and adding `grace_frames=3` produced identical counts. That means YOLO-Pose **saw the person horizontal** — misses come from the `drop_ratio = 0.25` / `window_seconds = 2.0` / `min_hold_seconds = 0.6` gate on slower, lower-starting, or differently angled falls (not flicker resets or pose failure).
 - **Why `no_helmet` false alarms occur alongside low recall (`0.408`):** bright-helmet bias in `construction-ppe` (700 training images) causes dark/black hard hats viewed from behind to be confused with bare heads (`0.664` and `0.815` peak confidence on rejected alerts — so raising a threshold alone won't fix it). Next steps: dark-helmet hard negatives, stronger HSV/brightness augmentation, `imgsz=960`, and benchmarking `--geometric-ppe`.
-- **Reproducibility & weights:** large videos and datasets are excluded from Git. Upload/download `best_new_split.pt` via the repository's [GitHub Releases](https://github.com/prerona-sketch/factory-safety-monitor/releases) page (note: `yolo11n-pose.pt` downloads automatically via Ultralytics on first run).
+- **Reproducibility & weights:** dependencies are pinned in `requirements.txt`. Large videos and datasets are excluded from Git. Download `best_new_split.pt` (`5.19 MB`) from the verified [v2.0 GitHub Release](https://github.com/prerona-sketch/factory-safety-monitor/releases/tag/v2.0) (note: `yolo11n-pose.pt` downloads automatically via Ultralytics on first run).
 
 ## Data Sources
 - **PPE:** `construction-ppe` (1,000 images across 12 classes, split 700/150/150).

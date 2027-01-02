@@ -182,7 +182,38 @@ def test_pose_fall_detector_grace_frames_bridges_flicker():
     assert det.update(1, 0.4, (70, 50, 130, 250), standing_kp)["event_status"] == "none"
     assert det.update(1, 0.5, (70, 50, 130, 250), standing_kp)["event_status"] == "none"
     # Back to horizontal at t=0.8 (>= 0.6 s after t=0.2) -> fires immediately.
-    assert det.update(1, 0.8, (50, 190, 210, 260), horiz_kp)["event_status"] == "new_fall_event"
+    triggered = det.update(1, 0.8, (50, 190, 210, 260), horiz_kp)
+    assert triggered["event_status"] == "new_fall_event"
+    assert "fall_score" in triggered
+    assert "fall_probability" not in triggered
+
+
+def test_pose_fall_detector_ignores_wide_bbox_when_torso_upright():
+    det = PoseFallDetector(angle_threshold_deg=55.0, aspect_threshold=1.1, min_hold_seconds=0.6)
+    upright_kp = _make_keypoints((100, 120), (100, 190))
+    crouching_upright_kp = _make_keypoints((100, 200), (100, 260))
+
+    assert det.update(1, 0.0, (70, 50, 130, 250), upright_kp)["event_status"] == "none"
+    # Wide bbox (width=200 > height=110 => aspect=1.82 >= 1.1) after hip drop,
+    # but visible torso keypoints are strictly upright (0 deg) -> must NOT alert.
+    for t in (0.2, 0.6, 1.0, 1.4):
+        res = det.update(1, t, (0, 170, 200, 280), crouching_upright_kp)
+        assert res["event_status"] == "none"
+        assert res["has_torso_keypoints"] is True
+
+
+def test_incidents_accepts_fall_score_column(tmp_path):
+    fall_log = tmp_path / "fall_detection_log.csv"
+    fall_log.write_text(
+        "timestamp,track_id,zone,fall_score,event_status\n"
+        "1.0,5,general,0.88,new_fall_event\n"
+        "2.0,5,general,0.10,fall_event_ended\n"
+    )
+    out = tmp_path / "incidents.csv"
+    records = build_fall_incidents(fall_log, out)
+    assert len(records) == 1
+    assert records[0]["confidence"] == 0.88
+    assert records[0]["track_id"] == "5"
 
 
 @pytest.mark.parametrize("incident_id,decision", [(1, "approved"), (2, "rejected")])

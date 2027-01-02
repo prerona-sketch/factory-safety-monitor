@@ -69,8 +69,8 @@ def evaluate_clip(
             for bbox, tid, kpts in zip(coords, tids, kpts_data):
                 seen_ids.append(tid)
                 res = detector.update(tid, timestamp, bbox, kpts)
-                if res["fall_probability"] > max_score:
-                    max_score = res["fall_probability"]
+                if res["fall_score"] > max_score:
+                    max_score = res["fall_score"]
                 if res["event_status"] == "new_fall_event":
                     detected = True
         detector.close_missing_tracks(seen_ids, timestamp)
@@ -153,7 +153,7 @@ def main() -> None:
     print(f"False alarms:   {int(normal['pose_detected'].sum())}/{len(normal)} normal clips")
     print(f"Saved:          {args.out}")
 
-    print("\n=== Subject Split Check (anti-overfitting) ===")
+    print("\n=== Per-Subject Breakdown (thresholds fixed prior to evaluation) ===")
     for group_name, subjects in (("Subjects 1-2", ("Subject 1", "Subject 2")), ("Subjects 3-4", ("Subject 3", "Subject 4"))):
         sub = valid[valid["clip"].apply(lambda c: any(s in c for s in subjects))]
         if sub.empty:

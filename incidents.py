@@ -36,7 +36,8 @@ def build_fall_incidents(
         for row in csv.DictReader(f):
             event = row["event_status"]
             time = float(row["timestamp"])
-            prob = float(row["fall_probability"])
+            raw_score = row.get("fall_score") or row.get("fall_probability") or 0.0
+            prob = float(raw_score)
             track_id = str(row.get("track_id") or "unknown")
 
             if event == "new_fall_event":

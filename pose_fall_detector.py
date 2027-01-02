@@ -25,6 +25,7 @@ class TrackObservation:
     hip_y: float
     height: float
     aspect_ratio: float
+    has_torso_keypoints: bool
 
 
 def compute_torso_angle_deg(
@@ -102,10 +103,12 @@ class PoseFallDetector:
         self.miss_streak: Dict[int, int] = {}
 
     def _is_horizontal(self, obs: TrackObservation) -> bool:
-        return (
-            obs.torso_angle_deg >= self.angle_threshold_deg
-            or obs.aspect_ratio >= self.aspect_threshold
-        )
+        # When torso keypoints are visible, trust torso angle alone so a wide
+        # bounding box (e.g. crouching worker holding tools or overlapping boxes)
+        # cannot trigger a fall while the torso is upright.
+        if obs.has_torso_keypoints:
+            return obs.torso_angle_deg >= self.angle_threshold_deg
+        return obs.aspect_ratio >= self.aspect_threshold
 
     def _had_recent_drop(self, hist: Deque[TrackObservation], current: TrackObservation) -> bool:
         if len(hist) < 2:
@@ -129,8 +132,9 @@ class PoseFallDetector:
         aspect = width / height
 
         angle = compute_torso_angle_deg(keypoints, self.kp_conf_threshold)
-        if angle is None:
-            # Fallback to bounding-box tilt proxy when keypoints are occluded.
+        has_torso_kpts = angle is not None
+        if not has_torso_kpts:
+            # Fallback to bounding-box tilt proxy only when keypoints are occluded.
             angle = 75.0 if aspect >= self.aspect_threshold else 0.0
         hip_y = compute_hip_y(keypoints, bbox, self.kp_conf_threshold)
 
@@ -140,6 +144,7 @@ class PoseFallDetector:
             hip_y=hip_y,
             height=height,
             aspect_ratio=aspect,
+            has_torso_keypoints=has_torso_kpts,
         )
 
         hist = self.history.setdefault(track_id, deque())
@@ -150,7 +155,7 @@ class PoseFallDetector:
         horizontal = self._is_horizontal(obs)
         dropped = self._had_recent_drop(hist, obs)
 
-        # Confidence proxy (0..1) combining tilt and aspect ratio.
+        # Heuristic fall score (0..1) combining tilt and aspect ratio — NOT a calibrated probability.
         angle_score = min(1.0, obs.torso_angle_deg / 90.0)
         aspect_score = min(1.0, obs.aspect_ratio / max(self.aspect_threshold, 1e-3))
         score = round(0.6 * angle_score + 0.4 * min(1.0, aspect_score), 4)
@@ -184,10 +189,10 @@ class PoseFallDetector:
             "track_id": track_id,
             "timestamp": round(float(timestamp), 2),
             "prediction": prediction,
-            "fall_probability": score if horizontal else round(score * 0.2, 4),
-            "normal_probability": round(1.0 - (score if horizontal else score * 0.2), 4),
+            "fall_score": score if horizontal else round(score * 0.2, 4),
             "torso_angle_deg": round(obs.torso_angle_deg, 1),
             "aspect_ratio": round(obs.aspect_ratio, 2),
+            "has_torso_keypoints": has_torso_kpts,
             "event_status": event_status,
         }
 
@@ -205,8 +210,7 @@ class PoseFallDetector:
                         "track_id": tid,
                         "timestamp": round(float(timestamp), 2),
                         "prediction": "Normal",
-                        "fall_probability": 0.0,
-                        "normal_probability": 1.0,
+                        "fall_score": 0.0,
                         "event_status": "fall_event_ended",
                     }
                 )

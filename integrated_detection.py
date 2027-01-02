@@ -268,7 +268,7 @@ def run_pipeline(args: argparse.Namespace) -> None:
                 "zone",
                 "prediction",
                 "normal_probability",
-                "fall_probability",
+                "fall_score",
                 "event_status",
             ]
         )
@@ -409,8 +409,8 @@ def run_pipeline(args: argparse.Namespace) -> None:
                                     unified_id,
                                     zone_name,
                                     res["prediction"],
-                                    res["normal_probability"],
-                                    res["fall_probability"],
+                                    "",
+                                    res["fall_score"],
                                     res["event_status"],
                                 ]
                             )
@@ -441,8 +441,8 @@ def run_pipeline(args: argparse.Namespace) -> None:
                             unified_id,
                             "unknown",
                             ended["prediction"],
-                            ended["normal_probability"],
-                            ended["fall_probability"],
+                            "",
+                            ended["fall_score"],
                             ended["event_status"],
                         ]
                     )
